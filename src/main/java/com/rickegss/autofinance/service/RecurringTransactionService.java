@@ -7,9 +7,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.time.DateTimeException;
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.util.List;
 
 @Service
@@ -24,55 +22,40 @@ public class RecurringTransactionService {
         generateRecurringTransactions(LocalDate.now());
     }
 
-
     @Transactional
     public void generateRecurringTransactions(LocalDate today) {
-        YearMonth currentMonth = YearMonth.from(today);
         int currentDay = today.getDayOfMonth();
+        int lastDay = today.lengthOfMonth();
 
         List<Transaction> templates = transactionRepository.findAllActiveRecurring();
-        log.info("Verificando {} templates recorrentes para o mês {}/{}", templates.size(), currentMonth.getMonth(), currentMonth.getYear());
+        log.info("Verificando {} templates recorrentes para o dia {}", templates.size(), today);
 
         for (Transaction template : templates) {
             Integer recurringDay = template.getRecurringDay();
-            if (recurringDay == null) continue;
-
-            LocalDate targetDate;
-            try {
-                if (recurringDay < currentDay) {
-                    targetDate = today.plusMonths(1).withDayOfMonth(recurringDay);
-                } else {
-                    targetDate = today.withDayOfMonth(recurringDay);
-                }
-            } catch (DateTimeException e) {
-                if (recurringDay < currentDay) {
-                    targetDate = YearMonth.from(today.plusMonths(1)).atEndOfMonth();
-                } else {
-                    targetDate = YearMonth.from(today).atEndOfMonth();
-                }
-            }
+            if (recurringDay == null || Math.min(recurringDay, lastDay) != currentDay) continue;
 
             boolean alreadyExists = transactionRepository.existsByUserAndDateAndAmountAndTypeAndCategory(
-                    template.getUser(), targetDate, template.getAmount(), template.getType(), template.getCategory()
+                    template.getUser(), today, template.getAmount(), template.getType(), template.getCategory()
             );
 
-            if (!alreadyExists) {
-                Transaction newTransaction = Transaction.builder()
-                        .description(template.getDescription())
-                        .amount(template.getAmount())
-                        .type(template.getType())
-                        .category(template.getCategory())
-                        .date(targetDate)
-                        .user(template.getUser())
-                        .recurring(false)
-                        .recurringDay(null)
-                        .build();
-                transactionRepository.save(newTransaction);
-                log.info("Transação recorrente gerada: {} - {} para usuário {}, data {}",
-                        template.getDescription(), newTransaction.getAmount(), template.getUser().getEmail(), targetDate);
-            } else {
-                log.debug("Transação recorrente já existe para o dia {}", targetDate);
+            if (alreadyExists) {
+                log.debug("Transação recorrente já existe para o dia {}", today);
+                continue;
             }
+
+            Transaction newTransaction = Transaction.builder()
+                    .description(template.getDescription())
+                    .amount(template.getAmount())
+                    .type(template.getType())
+                    .category(template.getCategory())
+                    .date(today)
+                    .user(template.getUser())
+                    .recurring(false)
+                    .recurringDay(null)
+                    .build();
+            transactionRepository.save(newTransaction);
+            log.info("Transação recorrente gerada: {} - {} para usuário {}, data {}",
+                    template.getDescription(), newTransaction.getAmount(), template.getUser().getEmail(), today);
         }
     }
 }
