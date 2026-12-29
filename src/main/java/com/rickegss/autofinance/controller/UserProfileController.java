@@ -24,7 +24,8 @@ public class UserProfileController {
 
     public record UserDto(Long id, String name, String email,
                       FinancialGoal financialGoal, BigDecimal monthlyIncome,
-                      String avatarBase64, String theme, Integer financialMonthDay) {}
+                      String avatarBase64, String theme, Integer financialMonthDay,
+                      java.util.List<String> preferredCategories) {}
 
     @GetMapping("/me")
     public ResponseEntity<UserDto> getCurrentUser(Principal principal) {
@@ -51,21 +52,22 @@ public class UserProfileController {
     }
 
     private UserDto toDto(User user) {
-        String avatarBase64 = null;
-        if (user.getAvatar() != null && user.getAvatar().length > 0) {
-            avatarBase64 = Base64.getEncoder().encodeToString(user.getAvatar());
-        }
-        return new UserDto(
-            user.getId(),
-            user.getName(),
-            user.getEmail(),
-            user.getFinancialGoal(),
-            user.getMonthlyIncome(),
-            avatarBase64,
-            user.getTheme(),
-            user.getFinancialMonthDay()
-        );
+    String avatarBase64 = null;
+    if (user.getAvatar() != null && user.getAvatar().length > 0) {
+        avatarBase64 = Base64.getEncoder().encodeToString(user.getAvatar());
     }
+    return new UserDto(
+        user.getId(),
+        user.getName(),
+        user.getEmail(),
+        user.getFinancialGoal(),
+        user.getMonthlyIncome(),
+        avatarBase64,
+        user.getTheme(),
+        user.getFinancialMonthDay(),
+        user.getPreferredCategories()
+    );
+}
 
     @PutMapping("/theme")
     public ResponseEntity<Void> updateTheme(@RequestParam String theme, Principal principal){
