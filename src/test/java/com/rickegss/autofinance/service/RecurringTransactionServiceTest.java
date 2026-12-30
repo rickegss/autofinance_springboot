@@ -1,125 +1,148 @@
 package com.rickegss.autofinance.service;
 
-import com.rickegss.autofinance.entity.Transaction;
-import com.rickegss.autofinance.entity.TransactionType;
-import com.rickegss.autofinance.entity.User;
+import com.rickegss.autofinance.dto.SubscriptionDTO;
+import com.rickegss.autofinance.entity.*;
 import com.rickegss.autofinance.repository.TransactionRepository;
+import com.rickegss.autofinance.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.List;
 
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.*;
 
-@ExtendWith(MockitoExtension.class)
+@SpringBootTest
+@Transactional
 class RecurringTransactionServiceTest {
 
-    @Mock
-    private TransactionRepository transactionRepository;
+    @Autowired RecurringTransactionService recurringService;
+    @Autowired SubscriptionService subscriptionService;
+    @Autowired UserRepository userRepository;
+    @Autowired TransactionRepository transactionRepository;
 
-    @InjectMocks
-    private RecurringTransactionService service;
-
-    private User testUser;
+    private static final String EMAIL = "sched-test@autofinance.com";
 
     @BeforeEach
     void setUp() {
-        testUser = User.builder()
-                .id(1L)
-                .email("user@test.com")
-                .build();
+        userRepository.findByEmail(EMAIL).orElseGet(() ->
+            userRepository.save(User.builder()
+                .email(EMAIL).password("x").name("Sched").build()));
     }
 
-    private Transaction createTemplate(LocalDate referenceDate, int recurringDay) {
-        return Transaction.builder()
-                .id(1L)
-                .description("Assinatura")
-                .amount(BigDecimal.valueOf(49.90))
-                .type(TransactionType.DESPESA)
-                .category("Streaming")
-                .date(referenceDate)
-                .recurring(true)
-                .recurringDay(recurringDay)
-                .user(testUser)
-                .build();
+    private SubscriptionDTO fixed(Integer day, LocalDate start, LocalDate end, boolean active) {
+        return new SubscriptionDTO(null, "Assinatura", new BigDecimal("100.00"),
+            TransactionType.DESPESA, "Assinaturas",
+            RecurringType.FIXED_DAY, day, null, start, end, active);
+    }
+
+    private SubscriptionDTO interval(Integer days, LocalDate start, LocalDate end, boolean active) {
+        return new SubscriptionDTO(null, "Assinatura", new BigDecimal("100.00"),
+            TransactionType.DESPESA, "Assinaturas",
+            RecurringType.INTERVAL, null, days, start, end, active);
+    }
+
+    private long countGenerated(LocalDate date) {
+        return transactionRepository.findAll().stream()
+            .filter(t -> !t.getRecurring())
+            .filter(t -> t.getDate().equals(date))
+            .count();
+    }
+
+    // ---------- FIXED_DAY ----------
+
+    @Test
+    void fixedDay_geraNoDiaCorreto() {
+        subscriptionService.create(EMAIL, fixed(10, LocalDate.of(2025,1,1), null, true));
+        recurringService.generateRecurringTransactions(LocalDate.of(2025, 3, 10));
+        assertEquals(1, countGenerated(LocalDate.of(2025, 3, 10)));
     }
 
     @Test
-    void shouldGenerateTransactionForFutureDayInSameMonth() {
-        LocalDate today = LocalDate.of(2026, 5, 11);
-        int recurringDay = 15;
-        Transaction template = createTemplate(today, recurringDay);
-
-        when(transactionRepository.findAllActiveRecurring()).thenReturn(List.of(template));
-        when(transactionRepository.existsByUserAndDateAndAmountAndTypeAndCategory(
-                any(), any(), any(), any(), any())).thenReturn(false);
-        when(transactionRepository.save(any(Transaction.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        service.generateRecurringTransactions(today);
-
-        verify(transactionRepository, times(1)).save(argThat(tx ->
-                tx.getDate().equals(LocalDate.of(2026, 5, recurringDay)) &&
-                        !tx.getRecurring() &&
-                        tx.getRecurringDay() == null
-        ));
+    void fixedDay_naoGeraOutroDia() {
+        subscriptionService.create(EMAIL, fixed(10, LocalDate.of(2025,1,1), null, true));
+        recurringService.generateRecurringTransactions(LocalDate.of(2025, 3, 11));
+        assertEquals(0, countGenerated(LocalDate.of(2025, 3, 11)));
     }
 
     @Test
-    void shouldGenerateTransactionForNextMonthWhenDayAlreadyPassed() {
-        LocalDate today = LocalDate.of(2026, 5, 11);
-        int recurringDay = 10;
-        Transaction template = createTemplate(today, recurringDay);
-
-        when(transactionRepository.findAllActiveRecurring()).thenReturn(List.of(template));
-        when(transactionRepository.existsByUserAndDateAndAmountAndTypeAndCategory(
-                any(), any(), any(), any(), any())).thenReturn(false);
-        when(transactionRepository.save(any(Transaction.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        service.generateRecurringTransactions(today);
-
-        verify(transactionRepository, times(1)).save(argThat(tx ->
-                tx.getDate().equals(LocalDate.of(2026, 6, recurringDay)) &&
-                        !tx.getRecurring()
-        ));
+    void fixedDay_dia31_emFevereiro_geraDia28() {
+        subscriptionService.create(EMAIL, fixed(31, LocalDate.of(2025,1,1), null, true));
+        recurringService.generateRecurringTransactions(LocalDate.of(2025, 2, 28));
+        assertEquals(1, countGenerated(LocalDate.of(2025, 2, 28)));
     }
 
     @Test
-    void shouldNotGenerateDuplicateTransaction() {
-        LocalDate today = LocalDate.of(2026, 5, 11);
-        int recurringDay = 15;
-        Transaction template = createTemplate(today, recurringDay);
-
-        when(transactionRepository.findAllActiveRecurring()).thenReturn(List.of(template));
-        when(transactionRepository.existsByUserAndDateAndAmountAndTypeAndCategory(
-                any(), any(), any(), any(), any())).thenReturn(true);
-
-        service.generateRecurringTransactions(today);
-
-        verify(transactionRepository, never()).save(any());
+    void fixedDay_inativa_naoGera() {
+        subscriptionService.create(EMAIL, fixed(10, LocalDate.of(2025,1,1), null, false));
+        recurringService.generateRecurringTransactions(LocalDate.of(2025, 3, 10));
+        assertEquals(0, countGenerated(LocalDate.of(2025, 3, 10)));
     }
 
     @Test
-    void shouldAdjustInvalidDayToLastDayOfMonth() {
-        LocalDate today = LocalDate.of(2026, 2, 28);
-        int recurringDay = 30;
-        Transaction template = createTemplate(today, recurringDay);
+    void fixedDay_aposEndDate_naoGera() {
+        subscriptionService.create(EMAIL, fixed(10, LocalDate.of(2025,1,1),
+            LocalDate.of(2025, 2, 28), true));
+        recurringService.generateRecurringTransactions(LocalDate.of(2025, 3, 10));
+        assertEquals(0, countGenerated(LocalDate.of(2025, 3, 10)));
+    }
 
-        when(transactionRepository.findAllActiveRecurring()).thenReturn(List.of(template));
-        when(transactionRepository.existsByUserAndDateAndAmountAndTypeAndCategory(
-                any(), any(), any(), any(), any())).thenReturn(false);
-        when(transactionRepository.save(any(Transaction.class))).thenAnswer(inv -> inv.getArgument(0));
+    @Test
+    void fixedDay_naoDuplica() {
+        subscriptionService.create(EMAIL, fixed(10, LocalDate.of(2025,1,1), null, true));
+        recurringService.generateRecurringTransactions(LocalDate.of(2025, 3, 10));
+        recurringService.generateRecurringTransactions(LocalDate.of(2025, 3, 10));
+        assertEquals(1, countGenerated(LocalDate.of(2025, 3, 10)));
+    }
 
-        service.generateRecurringTransactions(today);
+    // ---------- INTERVAL ----------
 
-        verify(transactionRepository, times(1)).save(argThat(tx ->
-                tx.getDate().equals(LocalDate.of(2026, 2, 28)) // último dia de fevereiro
-        ));
+    @Test
+    void interval_geraNaDataDeInicio() {
+        subscriptionService.create(EMAIL, interval(7, LocalDate.of(2025, 3, 1), null, true));
+        recurringService.generateRecurringTransactions(LocalDate.of(2025, 3, 1));
+        assertEquals(1, countGenerated(LocalDate.of(2025, 3, 1)));
+    }
+
+    @Test
+    void interval_geraACada7Dias() {
+        subscriptionService.create(EMAIL, interval(7, LocalDate.of(2025, 3, 1), null, true));
+        recurringService.generateRecurringTransactions(LocalDate.of(2025, 3, 1));
+        recurringService.generateRecurringTransactions(LocalDate.of(2025, 3, 8));
+        recurringService.generateRecurringTransactions(LocalDate.of(2025, 3, 15));
+        assertEquals(1, countGenerated(LocalDate.of(2025, 3, 1)));
+        assertEquals(1, countGenerated(LocalDate.of(2025, 3, 8)));
+        assertEquals(1, countGenerated(LocalDate.of(2025, 3, 15)));
+    }
+
+    @Test
+    void interval_catchUp_quandoDataPassada() {
+        // Início 01/03, intervalo 7 dias, hoje 20/03 → gera 01, 08, 15
+        subscriptionService.create(EMAIL, interval(7, LocalDate.of(2025, 3, 1), null, true));
+        recurringService.generateRecurringTransactions(LocalDate.of(2025, 3, 20));
+        assertEquals(1, countGenerated(LocalDate.of(2025, 3, 1)));
+        assertEquals(1, countGenerated(LocalDate.of(2025, 3, 8)));
+        assertEquals(1, countGenerated(LocalDate.of(2025, 3, 15)));
+        assertEquals(0, countGenerated(LocalDate.of(2025, 3, 22)));
+    }
+
+    @Test
+    void interval_respeitaEndDate() {
+        subscriptionService.create(EMAIL, interval(7,
+            LocalDate.of(2025, 3, 1), LocalDate.of(2025, 3, 10), true));
+        recurringService.generateRecurringTransactions(LocalDate.of(2025, 3, 20));
+        assertEquals(1, countGenerated(LocalDate.of(2025, 3, 1)));
+        assertEquals(1, countGenerated(LocalDate.of(2025, 3, 8)));
+        assertEquals(0, countGenerated(LocalDate.of(2025, 3, 15)));
+    }
+
+    @Test
+    void interval_inativa_naoGera() {
+        subscriptionService.create(EMAIL, interval(7, LocalDate.of(2025, 3, 1), null, false));
+        recurringService.generateRecurringTransactions(LocalDate.of(2025, 3, 20));
+        assertEquals(0, countGenerated(LocalDate.of(2025, 3, 1)));
     }
 }

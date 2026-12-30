@@ -41,6 +41,20 @@ public class Transaction {
     @Column(name = "recurring_day")
     private Integer recurringDay;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "recurring_type")
+    private RecurringType recurringType;
+
+    @Column(name = "recurring_interval_days")
+    private Integer recurringIntervalDays;
+
+    @Builder.Default
+    @Column(name = "recurring_active")
+    private Boolean recurringActive = Boolean.TRUE;
+
+    @Column(name = "last_generated_date")
+    private LocalDate lastGeneratedDate;
+
     @Column(name = "recurring_end_date")
     private LocalDate recurringEndDate;
 
